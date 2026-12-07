@@ -12,7 +12,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the full design; the essentials:
 - `src/extensions/` — optional, self-contained add-ons (e.g. Stryd LBSS/PMC).
 - `src/utils/` — pure, deterministic, unit-tested helpers (no I/O).
 - `src/config.ts` — Zod-validated environment variables (`config_`).
-- `src/instructions.ts` — `buildServerInstructions(timeZone)` text for AI clients.
+- `src/instructions.ts` — `buildServerInstructions(timeZone, lbssField, readOnly)` text for AI clients.
 - `src/tool-registry.ts` — `ToolDef` type + `TOOLS` array (transport-free source of truth).
 - `src/adapters/` — thin per-surface adapters (`mcp.ts` `registerToolDef`, `cli.ts` `runToolDef`).
 - `src/index.ts` — MCP composition root: registers `TOOLS` via `registerToolDef`, picks the transport.
@@ -39,8 +39,9 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the full design; the essentials:
 - **Don't reference new API fields by guessing.** Confirm field names against real
   `get_activity_detail` output first — the Intervals.icu schema changes often, so
   response types are kept loose on purpose.
-- **License headers:** every `*.ts` file starts with
-  `// SPDX-License-Identifier: AGPL-3.0-or-later`.
+- **License headers:** every `*.ts` file carries
+  `// SPDX-License-Identifier: AGPL-3.0-or-later` on its first line (second line
+  after a shebang in `src/index.ts` / `src/cli.ts`).
 
 ## Build, run, test
 

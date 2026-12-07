@@ -10,6 +10,7 @@ export const getHrvTrendsTool: ToolDef = {
   name: "get_hrv_trends",
   title: "Get HRV Trends",
   description:
+    "HRV recovery trends (review scope — multi-day athlete state). " +
     "Calculate rolling HRV statistics (mean, SD, coefficient of variation) " +
     "for recovery trend analysis. Returns a daily time series.\n" +
     "- hrv_mean: rolling mean rMSSD (ms)\n" +
@@ -20,8 +21,8 @@ export const getHrvTrendsTool: ToolDef = {
     "- rhr_mean: rolling mean resting HR (bpm)\n" +
     "- valid_days: number of days with HRV data in the window\n" +
     "Days with insufficient data (< half the window) return null values.\n" +
-    "NOTE: Interpret CV alongside hrv_mean trend and rhr_mean — " +
-    "do NOT use CV thresholds in isolation.",
+    "Read CV together with the hrv_mean trend and rhr_mean; a CV threshold on its own " +
+    "does not establish stress.",
   schema: {
     oldest: z
       .string()

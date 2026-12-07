@@ -30,6 +30,7 @@ export const createEventsTool: ToolDef = {
   title: "Create Events",
   writesAccount: true,
   description:
+    "Training plan management — write operation. " +
     "Create one or more calendar events (planned workouts, races, notes) on Intervals.icu. " +
     "Accepts a single event or an array for batch creation (e.g., a full week of planned training). " +
     "Returns the created event(s) with their assigned IDs.",

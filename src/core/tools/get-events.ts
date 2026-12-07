@@ -7,6 +7,7 @@ export const getEventsTool: ToolDef = {
   name: "get_events",
   title: "Get Events",
   description:
+    "Plan scope — training calendar (plan vs actual comparison). " +
     "Fetch calendar events (planned workouts, races, notes) from Intervals.icu for a date range. " +
     "Use this to retrieve the training plan and compare planned vs actual training. " +
     "Each event includes name, category, date, and optional load_target.",

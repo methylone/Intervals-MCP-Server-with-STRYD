@@ -5,8 +5,10 @@
 #   docker compose up -d --build
 #
 # Then point your MCP client at http://<host>:8080/mcp (see INSTALL.md).
-# This binds 0.0.0.0 and has no app-layer auth — keep it on a trusted
-# network (LAN / Tailscale), never expose it directly to the public internet.
+# Direct host runs default to MCP_HOST=127.0.0.1 (loopback only), whereas Docker
+# sets MCP_HOST=0.0.0.0 inside the container so published ports (8080:8080) are
+# reachable. HTTP mode has no app-layer auth — keep it on a trusted network
+# (LAN / Tailscale), never expose it directly to the public internet.
 
 services:
   intervals-mcp:
@@ -16,14 +18,18 @@ services:
         BUILD_SHA: ${BUILD_SHA:-unknown}
     container_name: intervals-mcp
     restart: unless-stopped
+    # node as PID 1 ignores SIGTERM, so `docker stop` waits 10 s and SIGKILLs
+    # (exit 137). Docker's init (tini) forwards the signal and node exits.
+    init: true
     ports:
       - "8080:8080"
     # Secrets come from .env; the values below override any stale CACHE_DIR /
-    # transport settings that a host-oriented .env might carry.
+    # transport / host settings that a host-oriented .env might carry.
     env_file:
       - .env
     environment:
       MCP_TRANSPORT: http
+      MCP_HOST: "0.0.0.0"
       MCP_PORT: "8080"
       CACHE_DIR: /data/cache/streams
     volumes:

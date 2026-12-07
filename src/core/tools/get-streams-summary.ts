@@ -11,6 +11,8 @@ import {
   splitByMovingTime,
   splitByDistance,
   splitByBreakpoints,
+  splitByIntervals,
+  type IntervalSplitRange,
   avgInRange,
   percentileInRange,
   velocityToPace,
@@ -22,7 +24,7 @@ import {
   DEFAULT_RUN_GATE_CADENCE_RPM,
 } from "../../utils/stream-processing.js";
 
-type SplitMethod = "halves" | "thirds" | "quarters" | "km" | "custom" | "segments";
+type SplitMethod = "halves" | "thirds" | "quarters" | "km" | "custom" | "segments" | "intervals";
 
 function resolveSplitMethod(method: string, analyzedMovingSec: number): SplitMethod {
   if (method !== "auto") return method as SplitMethod;
@@ -39,6 +41,7 @@ function splitMethodToCount(method: SplitMethod): number {
     case "km": return -1; // special: distance-based
     case "custom": return -1; // special: breakpoint-based
     case "segments": return -1; // special: count from segment_count param
+    case "intervals": return -1; // special: icu_intervals block boundaries
   }
 }
 
@@ -50,6 +53,7 @@ function splitLabel(method: SplitMethod, idx: number): string {
     case "km": return `${idx + 1}km`;
     case "custom": return `S${idx + 1}`; // fallback, overridden below
     case "segments": return `S${idx + 1}`;
+    case "intervals": return `I${idx + 1}`; // fallback, overridden by interval label
   }
 }
 
@@ -66,6 +70,7 @@ export const getStreamsSummaryTool: ToolDef = {
   name: "get_activity_streams_summary",
   title: "Get Activity Streams Summary",
   description:
+    "Workout scope — single-activity analysis. " +
     "Fetch activity stream data, clean/split/aggregate, and return a summary with splits, " +
     "cardiac decoupling, and efficiency metrics. " +
     "Each split and the overall block also carry avg_ilr and ilr_p95 (from the configured ILR field): " +
@@ -82,7 +87,11 @@ export const getStreamsSummaryTool: ToolDef = {
     "restricted to running samples only). Core averages (avg_cadence, avg_stride_length_m, etc.) " +
     "intentionally include the walk/run mix — pace decomposition analysis uses the full mix. " +
     "For stiffness metrics like StrydLSS, read extras_run to separate per-stride change from walk-mix " +
-    "dilution; compare run_fraction across splits to see gait-mix drift.",
+    "dilution; compare run_fraction across splits to see gait-mix drift. " +
+    'For structured interval workouts (e.g. 2x20min tempo, track reps), pass split_method="intervals" to ' +
+    "split directly on Intervals.icu detected WORK/RECOVERY block boundaries (warmup_exclude_sec defaults to 0 " +
+    "so warmup and early reps are preserved; top-level halves decoupling is for steady runs — compare WORK " +
+    "blocks and per-block decoupling_pct / decoupling_power_pct instead).",
   schema: {
     activity_id: z
           .string()
@@ -97,10 +106,11 @@ export const getStreamsSummaryTool: ToolDef = {
             "NOT the activity name. Call get_activities first to obtain IDs."
           ),
         split_method: z
-          .enum(["auto", "halves", "thirds", "quarters", "km", "custom", "segments"])
+          .enum(["auto", "halves", "thirds", "quarters", "km", "custom", "segments", "intervals"])
           .default("auto")
           .describe(
             'Split method. "auto" chooses based on duration: <90min→halves, <3h→thirds, ≥3h→quarters. ' +
+            '"intervals" splits on Intervals.icu detected workout blocks (icu_intervals: WORK/RECOVERY) and defaults warmup_exclude_sec to 0. ' +
             '"segments" splits into N equal parts by moving time (set segment_count). ' +
             '"custom" uses split_breakpoints_m.'
           ),
@@ -124,8 +134,8 @@ export const getStreamsSummaryTool: ToolDef = {
           ),
         warmup_exclude_sec: z
           .number()
-          .default(600)
-          .describe("Seconds to exclude from start as warmup (default: 600 = 10 min)"),
+          .optional()
+          .describe('Seconds to exclude from start as warmup (default: 600 = 10 min, or 0 when split_method="intervals")'),
         post_stop_buffer_sec: z
           .number()
           .default(30)
@@ -159,19 +169,21 @@ export const getStreamsSummaryTool: ToolDef = {
   },
   handler: async ({ activity_id, split_method, split_breakpoints_m, segment_count, warmup_exclude_sec, post_stop_buffer_sec, power_zone_boundaries, hr_zone_boundaries, run_gate_cadence_rpm }: {
       activity_id: string;
-      split_method: "auto" | "halves" | "thirds" | "quarters" | "km" | "custom" | "segments";
+      split_method?: "auto" | "halves" | "thirds" | "quarters" | "km" | "custom" | "segments" | "intervals";
       split_breakpoints_m?: number[];
       segment_count?: number;
-      warmup_exclude_sec: number;
-      post_stop_buffer_sec: number;
+      warmup_exclude_sec?: number;
+      post_stop_buffer_sec?: number;
       power_zone_boundaries?: number[];
       hr_zone_boundaries?: number[];
-      run_gate_cadence_rpm: number;
+      run_gate_cadence_rpm?: number;
     }, ctx?: ToolContext) => {
-      // Defaults applied by the adapter's parseAsync (warmup=600, post_stop=30, split_method="auto").
-      const warmupExcludeSec = warmup_exclude_sec;
-      const postStopBufferSec = post_stop_buffer_sec;
-      const splitMethodParam = split_method;
+      // Resolve defaults: warmup_exclude_sec is optional in schema so omitted resolves
+      // to 0 for split_method="intervals" (preserving warmup + early reps) and 600
+      // (10 min) for all continuous-run split methods, while honoring explicit overrides.
+      const splitMethodParam = split_method ?? "auto";
+      const warmupExcludeSec = warmup_exclude_sec ?? (splitMethodParam === "intervals" ? 0 : 600);
+      const postStopBufferSec = post_stop_buffer_sec ?? 30;
       const splitBreakpointsM = split_breakpoints_m;
       // Zod .default() is not applied when the handler is called directly (e.g. in tests).
       const runGateCadenceRpm = run_gate_cadence_rpm ?? DEFAULT_RUN_GATE_CADENCE_RPM;
@@ -185,13 +197,23 @@ export const getStreamsSummaryTool: ToolDef = {
       // Extra custom stream codes (same lazy discipline as ilrField above).
       const extraStreamFields = config_.extraStreamFields;
 
-      // Stage 1: Fetch streams and activity name in parallel
+      // Stage 1: Fetch streams and activity detail in parallel.
+      // Plain GET /activity/{id} omits icu_intervals; pass intervals: true only when
+      // split_method="intervals" so Stage 1 stays at zero extra API round-trips.
+      const detailOptions =
+        splitMethodParam === "intervals"
+          ? { signal: ctx?.signal, intervals: true }
+          : { signal: ctx?.signal };
       const [streams, activityRaw] = await Promise.all([
         intervalsClient.getActivityStreams(activity_id, [...SUMMARY_STREAM_TYPES, ilrField, ...extraStreamFields], { signal: ctx?.signal }),
-        intervalsClient.getActivityDetail(activity_id, { signal: ctx?.signal }),
+        intervalsClient.getActivityDetail(activity_id, detailOptions),
       ]);
 
-      const activity = activityRaw as { name?: string; has_weather?: boolean };
+      const activity = activityRaw as {
+        name?: string;
+        has_weather?: boolean;
+        icu_intervals?: unknown;
+      };
       const activityName = activity.name ?? "";
       const hasWeather = activity.has_weather === true;
 
@@ -254,7 +276,11 @@ export const getStreamsSummaryTool: ToolDef = {
 
       // Stage 6: Split
       let splitRanges: Array<{ startIdx: number; endIdx: number }>;
-      if (resolvedMethod === "custom") {
+      let intervalSplits: IntervalSplitRange[] | null = null;
+      if (resolvedMethod === "intervals") {
+        intervalSplits = splitByIntervals(activity.icu_intervals, time.length);
+        splitRanges = intervalSplits;
+      } else if (resolvedMethod === "custom") {
         if (!splitBreakpointsM || splitBreakpointsM.length === 0) {
           throw new Error("split_breakpoints_m is required when split_method is 'custom'");
         }
@@ -304,7 +330,9 @@ export const getStreamsSummaryTool: ToolDef = {
         const startDist = distanceStream[startIdx];
         const endDist = distanceStream[endIdx];
         const splitDistanceM =
-          startDist !== null && endDist !== null ? (endDist as number) - (startDist as number) : 0;
+          typeof startDist === "number" && typeof endDist === "number"
+            ? endDist - startDist
+            : 0;
 
         // Compute per-split averages for extra custom streams (omit key entirely
         // when no extras are configured to keep output backward-compatible).
@@ -341,14 +369,49 @@ export const getStreamsSummaryTool: ToolDef = {
               )
             : undefined;
 
+        // Per-block structured-interval metadata (emitted only when split_method="intervals")
+        const intervalMeta = intervalSplits ? intervalSplits[idx] : null;
+        let intervalFields:
+          | {
+              interval_type: string;
+              group_id: string | null;
+              elapsed_sec: number;
+              decoupling_pct: number | null;
+              decoupling_power_pct: number | null;
+            }
+          | undefined;
+        if (intervalMeta) {
+          const sliceTime = time.slice(startIdx, endIdx + 1);
+          const sliceHr = hr.slice(startIdx, endIdx + 1);
+          const sliceVel = velocity.slice(startIdx, endIdx + 1);
+          const sliceMask = validMask.slice(startIdx, endIdx + 1);
+          const splitDcPace = calcDecoupling(sliceTime, sliceHr, sliceVel, sliceMask);
+          const splitDcPower = hasPower
+            ? calcDecoupling(sliceTime, sliceHr, watts.slice(startIdx, endIdx + 1), sliceMask)
+            : null;
+          intervalFields = {
+            interval_type: intervalMeta.intervalType,
+            group_id: intervalMeta.groupId,
+            elapsed_sec: Math.max(0, Math.round(time[endIdx] - time[startIdx])),
+            decoupling_pct: splitDcPace !== null ? Math.round(splitDcPace * 100) / 100 : null,
+            decoupling_power_pct:
+              hasPower && splitDcPower !== null ? Math.round(splitDcPower * 100) / 100 : null,
+          };
+        }
+
+        const emptyMovingFallback = intervalMeta ? null : 0;
+
         return {
-          label: resolvedMethod === "custom"
+          label: intervalMeta
+            ? intervalMeta.label
+            : resolvedMethod === "custom"
             ? customSplitLabel(splitBreakpointsM!, idx)
             : splitLabel(resolvedMethod, idx),
+          ...(intervalFields ?? {}),
           duration_sec: splitDurationSec,
           distance_m: Math.round(splitDistanceM),
-          avg_hr: avgHr !== null ? Math.round(avgHr) : 0,
-          avg_pace_sec_per_km: paceSec !== null ? Math.round(paceSec) : 0,
+          avg_hr: avgHr !== null ? Math.round(avgHr) : emptyMovingFallback,
+          avg_pace_sec_per_km: paceSec !== null ? Math.round(paceSec) : emptyMovingFallback,
           avg_gap_sec_per_km: hasGap
             ? gapPaceSec !== null ? Math.round(gapPaceSec) : null
             : null,
@@ -370,7 +433,7 @@ export const getStreamsSummaryTool: ToolDef = {
           ilr_p95: hasIlr
             ? ilrP95 !== null ? Math.round(ilrP95 * 100) / 100 : null
             : null,
-          ef_pace: efPace !== null ? Math.round(efPace * 10000) / 10000 : 0,
+          ef_pace: efPace !== null ? Math.round(efPace * 10000) / 10000 : emptyMovingFallback,
           ef_power: hasPower && efPower !== null ? Math.round(efPower * 100) / 100 : null,
           ...(runFractionSplit !== undefined ? { run_fraction: runFractionSplit } : {}),
           ...(extrasEntry !== undefined ? { extras: extrasEntry } : {}),

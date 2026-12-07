@@ -491,3 +491,165 @@ export function calcZoneTimes(
 
   return { zones, totalClassifiedSecs };
 }
+
+/**
+ * Confirmed subset of an Intervals.icu `icu_intervals` entry
+ * (probed against live GET /api/v1/activity/{id}?intervals=true).
+ *
+ * `start_index` / `end_index` form a half-open stream range `[start_index, end_index)`:
+ * `intervals[0].start_index === 0`, `intervals[i+1].start_index === intervals[i].end_index`,
+ * and `intervals.at(-1).end_index === time.length`.
+ */
+export type RawIcuInterval = {
+  start_index?: unknown;
+  end_index?: unknown;
+  type?: unknown;
+  label?: unknown;
+  group_id?: unknown;
+};
+
+export type IntervalSplitRange = {
+  /** Inclusive start index into stream arrays (clamped to `0..streamLength-1`). */
+  startIdx: number;
+  /** Inclusive end index into stream arrays (`end_index - 1`, clamped to `0..streamLength-1`). */
+  endIdx: number;
+  /** Human-readable block label (custom `label` when present, otherwise ordinal `<Type> <N>`). */
+  label: string;
+  /** Intervals.icu interval type (e.g. `"WORK"`, `"RECOVERY"`). */
+  intervalType: string;
+  /** Repeat-set group identifier from `icu_intervals[i].group_id` when present, else `null`. */
+  groupId: string | null;
+};
+
+function formatIntervalTypeTitle(rawType: string): string {
+  const upper = rawType.trim().toUpperCase();
+  if (upper.length === 0) return "Interval";
+  return upper.charAt(0) + upper.slice(1).toLowerCase();
+}
+
+/**
+ * Convert Intervals.icu `icu_intervals` (from `GET /activity/{id}?intervals=true`)
+ * into inclusive `[startIdx, endIdx]` stream ranges + confirmed block metadata.
+ *
+ * Error / edge-case rules:
+ * - Missing, non-array, or empty `icu_intervals` throws an Error advising
+ *   `split_method="auto"` or `"km"`.
+ * - A single unstructured non-`WORK` block (`length === 1 && type !== "WORK"`,
+ *   which Intervals.icu returns for plain continuous runs when `?intervals=true`
+ *   is queried) also throws an Error advising `split_method="auto"` or `"km"`.
+ * - Half-open `[start_index, end_index)` bounds are clamped to `[0, streamLength]`
+ *   and converted to inclusive `endIdx = clampedEnd - 1`. Degenerate intervals
+ *   with 0 samples after clamping (`clampedEnd <= clampedStart`) or non-numeric
+ *   indices are skipped; if none survive, throws the same no-intervals Error.
+ */
+export function splitByIntervals(
+  rawIntervals: unknown,
+  streamLength: number,
+): IntervalSplitRange[] {
+  if (!Array.isArray(rawIntervals) || rawIntervals.length === 0) {
+    throw new Error(
+      'No structured intervals detected on Intervals.icu for this activity (icu_intervals is empty or absent). Try split_method="auto" or "km" instead.',
+    );
+  }
+
+  if (streamLength <= 0) return [];
+
+  type ParsedCandidate = {
+    startIdx: number;
+    endIdx: number;
+    intervalType: string;
+    customLabel: string | null;
+    groupId: string | null;
+  };
+
+  const candidates: ParsedCandidate[] = [];
+  for (const raw of rawIntervals) {
+    if (typeof raw !== "object" || raw === null) continue;
+    const item = raw as RawIcuInterval;
+    if (
+      typeof item.start_index !== "number" ||
+      !Number.isFinite(item.start_index) ||
+      typeof item.end_index !== "number" ||
+      !Number.isFinite(item.end_index)
+    ) {
+      continue;
+    }
+
+    const clampedStart = Math.max(0, Math.min(Math.trunc(item.start_index), streamLength));
+    const clampedEndExclusive = Math.max(0, Math.min(Math.trunc(item.end_index), streamLength));
+    if (clampedEndExclusive <= clampedStart) {
+      continue;
+    }
+
+    const intervalType =
+      typeof item.type === "string" && item.type.trim().length > 0
+        ? item.type.trim().toUpperCase()
+        : "OTHER";
+    const customLabel =
+      typeof item.label === "string" && item.label.trim().length > 0
+        ? item.label.trim()
+        : null;
+    const groupId =
+      typeof item.group_id === "string" && item.group_id.trim().length > 0
+        ? item.group_id.trim()
+        : null;
+
+    candidates.push({
+      startIdx: clampedStart,
+      endIdx: clampedEndExclusive - 1,
+      intervalType,
+      customLabel,
+      groupId,
+    });
+  }
+
+  if (candidates.length === 0) {
+    throw new Error(
+      'No structured intervals detected on Intervals.icu for this activity (no valid interval index bounds). Try split_method="auto" or "km" instead.',
+    );
+  }
+
+  if (candidates.length === 1 && candidates[0].intervalType !== "WORK") {
+    throw new Error(
+      'No structured intervals detected on Intervals.icu for this activity (only a single unstructured block found). Try split_method="auto" or "km" instead.',
+    );
+  }
+
+  // Count duplicate custom labels so repeated step names (e.g. four "1km" steps)
+  // get disambiguated ("1km 1", "1km 2", ...) while unique step names stay verbatim.
+  const customLabelTotals = new Map<string, number>();
+  for (const c of candidates) {
+    if (c.customLabel !== null) {
+      customLabelTotals.set(c.customLabel, (customLabelTotals.get(c.customLabel) ?? 0) + 1);
+    }
+  }
+
+  const customLabelSeen = new Map<string, number>();
+  const typeSeen = new Map<string, number>();
+
+  return candidates.map((c) => {
+    let label: string;
+    if (c.customLabel !== null) {
+      const total = customLabelTotals.get(c.customLabel) ?? 1;
+      if (total > 1) {
+        const next = (customLabelSeen.get(c.customLabel) ?? 0) + 1;
+        customLabelSeen.set(c.customLabel, next);
+        label = `${c.customLabel} ${next}`;
+      } else {
+        label = c.customLabel;
+      }
+    } else {
+      const next = (typeSeen.get(c.intervalType) ?? 0) + 1;
+      typeSeen.set(c.intervalType, next);
+      label = `${formatIntervalTypeTitle(c.intervalType)} ${next}`;
+    }
+
+    return {
+      startIdx: c.startIdx,
+      endIdx: c.endIdx,
+      label,
+      intervalType: c.intervalType,
+      groupId: c.groupId,
+    };
+  });
+}

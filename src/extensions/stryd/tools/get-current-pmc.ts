@@ -26,12 +26,17 @@ export const getCurrentPmcTool: ToolDef = {
   name: "get_current_pmc",
   title: "Get Current PMC",
   description:
+    "Today's PMC values (review scope — multi-day athlete state). " +
     "Get today's Performance Management Chart (PMC) values. " +
     "Returns CTL, ATL, and TSB for two load metrics:\n" +
     "- rss: RSS-based (from Intervals.icu wellness data, pre-calculated)\n" +
     "- lbss: LBSS-based (computed server-side via EMA over the past 180 days from the " +
     "configured LBSS field — env LBSS_FIELD, default StrydLBSSv2; override per-call with lbss_field)\n" +
-    "Note: lbss values are 0 if no Stryd data is available in the period.",
+    "Note: lbss values are 0 if no Stryd data is available in the period.\n" +
+    "Power terminology for this context: eFTP = Stryd auto-estimated functional threshold power, " +
+    "fluctuates daily based on recent power data (used in RSS calculation). " +
+    "CP = manually tested critical power — stable reference value from structured testing. " +
+    "AutoCP = Stryd app internal auto-estimate (distinct from eFTP).",
   schema: {
     lbss_field: z
       .string()

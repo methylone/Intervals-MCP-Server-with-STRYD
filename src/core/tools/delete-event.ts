@@ -8,6 +8,7 @@ export const deleteEventTool: ToolDef = {
   title: "Delete Event",
   writesAccount: true,
   description:
+    "Training plan management — write operation. " +
     "Delete a calendar event from Intervals.icu. " +
     "Use get_events first to find the event ID. This action is irreversible.",
   schema: {

@@ -13,6 +13,7 @@ import {
   calcZoneTimes,
   strideLengthM,
   RUN_CADENCE_STREAM_TO_SPM,
+  splitByIntervals,
 } from "../src/utils/stream-processing.js";
 
 // ─── buildValidMask ───────────────────────────────────────────────────────────
@@ -582,5 +583,85 @@ describe("strideLengthM", () => {
 
   it("avgVelocityMs = null → null", () => {
     expect(strideLengthM(null, 86)).toBeNull();
+  });
+});
+
+// ─── splitByIntervals ────────────────────────────────────────────────────────
+
+describe("splitByIntervals", () => {
+  it("half-open [start_index, end_index) を非重複 inclusive [startIdx, endIdx] に変換し、label=null なら種別ごとの連番ラベルを振る", () => {
+    const raw = [
+      { start_index: 0, end_index: 300, type: "RECOVERY", label: null, group_id: null },
+      { start_index: 300, end_index: 900, type: "WORK", label: null, group_id: "600s@280w" },
+      { start_index: 900, end_index: 1020, type: "RECOVERY", label: null, group_id: null },
+      { start_index: 1020, end_index: 1620, type: "WORK", label: null, group_id: "600s@280w" },
+      { start_index: 1620, end_index: 1920, type: "RECOVERY", label: null, group_id: null },
+    ];
+
+    const splits = splitByIntervals(raw, 1920);
+    expect(splits).toEqual([
+      { startIdx: 0, endIdx: 299, label: "Recovery 1", intervalType: "RECOVERY", groupId: null },
+      { startIdx: 300, endIdx: 899, label: "Work 1", intervalType: "WORK", groupId: "600s@280w" },
+      { startIdx: 900, endIdx: 1019, label: "Recovery 2", intervalType: "RECOVERY", groupId: null },
+      { startIdx: 1020, endIdx: 1619, label: "Work 2", intervalType: "WORK", groupId: "600s@280w" },
+      { startIdx: 1620, endIdx: 1919, label: "Recovery 3", intervalType: "RECOVERY", groupId: null },
+    ]);
+  });
+
+  it("一意なカスタム label はそのまま保持し、重複するカスタム label は連番で区別する", () => {
+    const raw = [
+      { start_index: 0, end_index: 100, type: "RECOVERY", label: "Warmup" },
+      { start_index: 100, end_index: 300, type: "WORK", label: "1km Rep" },
+      { start_index: 300, end_index: 360, type: "RECOVERY", label: "Jog" },
+      { start_index: 360, end_index: 560, type: "WORK", label: "1km Rep" },
+    ];
+
+    const splits = splitByIntervals(raw, 560);
+    expect(splits.map((s) => s.label)).toEqual(["Warmup", "1km Rep 1", "Jog", "1km Rep 2"]);
+  });
+
+  it("単一の WORK ブロック（length=1, type=WORK）は有効なインターバルとして許可する", () => {
+    const raw = [{ start_index: 0, end_index: 600, type: "WORK", label: "Time Trial" }];
+    const splits = splitByIntervals(raw, 600);
+    expect(splits).toEqual([
+      { startIdx: 0, endIdx: 599, label: "Time Trial", intervalType: "WORK", groupId: null },
+    ]);
+  });
+
+  it("範囲外の start_index / end_index を 0..streamLength-1 に安全にクランプし、退化区間はスキップする", () => {
+    const raw = [
+      { start_index: -5, end_index: 50, type: "RECOVERY", label: null },
+      { start_index: 50, end_index: 50, type: "WORK", label: null }, // 0サンプル退化区間
+      { start_index: 60, end_index: 55, type: "WORK", label: null }, // 逆転退化区間
+      { start_index: 50, end_index: 120, type: "WORK", label: null }, // 末尾超過 → 99 にクランプ
+      { start_index: 105, end_index: 130, type: "RECOVERY", label: null }, // 完全に範囲外 → スキップ
+    ];
+
+    const splits = splitByIntervals(raw, 100);
+    expect(splits).toEqual([
+      { startIdx: 0, endIdx: 49, label: "Recovery 1", intervalType: "RECOVERY", groupId: null },
+      { startIdx: 50, endIdx: 99, label: "Work 1", intervalType: "WORK", groupId: null },
+    ]);
+  });
+
+  it("icu_intervals が未定義・null・空配列のとき、auto / km を案内する明確なエラーを投げる", () => {
+    expect(() => splitByIntervals(undefined, 100)).toThrow(/No structured intervals detected.*auto.*km/);
+    expect(() => splitByIntervals(null, 100)).toThrow(/No structured intervals detected.*auto.*km/);
+    expect(() => splitByIntervals([], 100)).toThrow(/No structured intervals detected.*auto.*km/);
+  });
+
+  it("連続走の単一 RECOVERY ブロック（length=1, type=RECOVERY）も構造化インターバルなしとしてエラーにする", () => {
+    const unstructured = [{ start_index: 0, end_index: 1800, type: "RECOVERY", label: null }];
+    expect(() => splitByIntervals(unstructured, 1800)).toThrow(
+      /No structured intervals detected.*single unstructured block.*auto.*km/,
+    );
+  });
+
+  it("streamLength === 0 のときは空配列を返す", () => {
+    const raw = [
+      { start_index: 0, end_index: 10, type: "WORK" },
+      { start_index: 10, end_index: 20, type: "RECOVERY" },
+    ];
+    expect(splitByIntervals(raw, 0)).toEqual([]);
   });
 });

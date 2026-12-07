@@ -53,6 +53,7 @@ export const getPhaseSummaryTool: ToolDef = {
   name: "get_phase_summary",
   title: "Get Phase Summary",
   description:
+    "Training phase totals and ramp analysis (review scope — multi-day athlete state). " +
     "Get a training phase summary with per-week breakdown and ramp rate analysis. " +
     "Returns:\n" +
     "- phase_totals: RSS, LBSS, total time (min), total distance (km), session count\n" +

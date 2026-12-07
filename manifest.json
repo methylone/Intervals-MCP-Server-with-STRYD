@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "intervals-mcp-with-stryd",
   "display_name": "intervals-stryd",
-  "version": "0.12.1",
+  "version": "0.13.0",
   "description": "An Intervals.icu MCP server built for Stryd runners — power-based running analysis (a dual PMC with RSS and LBSS), designed so the LLM never does the math.",
   "author": {
     "name": "methylone"
@@ -70,7 +70,7 @@
     "read_only": {
       "type": "boolean",
       "title": "Read-only mode",
-      "description": "Withhold the four calendar-writing tools (no writes to your Intervals.icu account). See https://github.com/methylone/Intervals-MCP-Server-with-STRYD/blob/main/SECURITY.md",
+      "description": "Withhold all eight account-writing tools (calendar events, gear management, and CI-table updates — no writes to your Intervals.icu account). See https://github.com/methylone/Intervals-MCP-Server-with-STRYD/blob/main/SECURITY.md",
       "required": false,
       "default": false
     },

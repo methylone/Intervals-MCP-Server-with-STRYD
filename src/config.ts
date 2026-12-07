@@ -49,6 +49,11 @@ const envSchema = z.object({
   MCP_TRANSPORT: z
     .enum(["stdio", "http"])
     .default("stdio"),
+  MCP_HOST: z
+    .string()
+    .trim()
+    .min(1, "MCP_HOST must not be empty")
+    .default("127.0.0.1"),
   MCP_PORT: z
     .string()
     .regex(/^\d+$/, "MCP_PORT must be a numeric string")
@@ -63,8 +68,10 @@ const envSchema = z.object({
   CACHE_ENABLED: z
     .enum(["true", "false"])
     .default("true"),
-  // When "true", the four account-writing tools (create_events / update_event /
-  // delete_event / delete_events) are not registered. Local-only side effects
+  // When "true", the eight account-writing tools (writesAccount: calendar events
+  // create_events / update_event / delete_event / delete_events, gear lifecycle
+  // and assignment assign_gear / create_gear / retire_gear, and
+  // update_lbss_ci_table) are not registered. Local-only side effects
   // (clear_cache / set_cache_enabled) are unaffected. See isReadOnly() — the
   // tool filter reads this WITHOUT triggering full credential validation, so
   // `cli list` works read-only without a configured .env.
@@ -111,6 +118,7 @@ export interface AppConfig {
   athleteId: string;
   apiKey: string;
   transport: "stdio" | "http";
+  host: string;
   port: number;
   cacheDir: string;
   cacheEnabled: boolean;
@@ -185,6 +193,7 @@ export function loadConfig(): AppConfig {
     athleteId: parsed.data.INTERVALS_ATHLETE_ID,
     apiKey: parsed.data.INTERVALS_API_KEY,
     transport: parsed.data.MCP_TRANSPORT,
+    host: parsed.data.MCP_HOST,
     port: parseInt(parsed.data.MCP_PORT, 10),
     cacheDir: parsed.data.CACHE_DIR ?? defaultCacheDir(),
     cacheEnabled: parsed.data.CACHE_ENABLED === "true",

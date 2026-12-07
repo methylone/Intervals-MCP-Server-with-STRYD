@@ -4,11 +4,10 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { TOOLS, getActiveTools } from "../src/tool-registry.js";
+import { buildServerInstructions } from "../src/instructions.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(__dirname, "..");
-
-const instructionsTs = readFileSync(join(repoRoot, "src/instructions.ts"), "utf-8");
 
 const manifest = JSON.parse(readFileSync(join(repoRoot, "manifest.json"), "utf-8")) as {
   tools: { name: string }[];
@@ -62,19 +61,6 @@ describe("tool inventory (pure registry)", () => {
     expect(TOOLS).toHaveLength(EXPECTED_TOOLS.length);
   });
 
-  it("all expected tools listed in src/instructions.ts Recommended workflow", () => {
-    const match = instructionsTs.match(/## Recommended workflow\n([\s\S]*?)(?=\n## )/);
-    expect(match, "Recommended workflow section not found in src/instructions.ts").not.toBeNull();
-    const section = match![1];
-    for (const tool of EXPECTED_TOOLS) {
-      const re = new RegExp(`^\\s*\\d+\\.\\s+${tool}\\b`, "m");
-      expect(
-        re.test(section),
-        `${tool}: expected numbered entry in Recommended workflow section`,
-      ).toBe(true);
-    }
-  });
-
   it("manifest.json tools[] match the registry exactly (full 23, not READ_ONLY-filtered)", () => {
     // The manifest's tools list is descriptive (tools_generated: false) — guard it
     // against drift the way EXPECTED_TOOLS guards the registry. Compare to TOOLS
@@ -86,16 +72,20 @@ describe("tool inventory (pure registry)", () => {
     expect(manifest.tools).toHaveLength(TOOLS.length);
   });
 
-  it("all expected tools also appear in Tool selection guide section", () => {
-    const match = instructionsTs.match(/## Tool selection guide\n([\s\S]*?)(?=\n## )/);
-    expect(match, "Tool selection guide section not found in src/instructions.ts").not.toBeNull();
-    const section = match![1];
-    for (const tool of EXPECTED_TOOLS) {
-      expect(
-        section.includes(tool),
-        `${tool}: expected to appear in Tool selection guide section`,
-      ).toBe(true);
+  it("server instructions name only tools registered in that mode", () => {
+    // Instructions carry cross-tool guidance only (per-tool usage lives in each
+    // description), and must never point the client at a tool it cannot see.
+    const named = (text: string) => EXPECTED_TOOLS.filter((t) => new RegExp(`\\b${t}\\b`).test(text));
+    for (const readOnly of [false, true]) {
+      const active = new Set(
+        readOnly ? TOOLS.filter((t) => !t.writesAccount).map((t) => t.name) : registryNames,
+      );
+      for (const t of named(buildServerInstructions("UTC", "StrydLBSSv2", readOnly))) {
+        expect(active.has(t), `${t} named in instructions (readOnly=${readOnly})`).toBe(true);
+      }
     }
+    expect(named(buildServerInstructions("UTC", "StrydLBSSv2", true))).not.toContain("create_gear");
+    expect(named(buildServerInstructions("UTC", "StrydLBSSv2", false))).toContain("create_gear");
   });
 });
 

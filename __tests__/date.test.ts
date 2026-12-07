@@ -119,7 +119,7 @@ describe("addDays", () => {
     expect(addDays("2024-01-01", 366)).toBe("2025-01-01");
   });
 
-  it("DST 開始日でも civil date として 1 日進む", () => {
+  it("DST 開始日でも civil date が翌日になる", () => {
     expect(addDays("2024-03-10", 1)).toBe("2024-03-11");
   });
 });

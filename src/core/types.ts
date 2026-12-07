@@ -50,6 +50,38 @@ export type Activity = {
   /** RPE × duration */
   session_rpe?: number;
 
+  // --- Energy ---
+  /** Total mechanical work (joules) from the running power source (Stryd).
+   *  Present only when a power device recorded the activity — availability is a
+   *  device-attachment artefact, NOT a property of the activity type.
+   *  null/absent = NOT MEASURED (no Stryd). 0 = measured zero work.
+   *  NEVER coalesce null to 0 (`?? 0` / `or 0`): doing so conflates rest days
+   *  with unmeasured workouts. Observed null rate ~20% all-time, ~79% recent. */
+  icu_joules?: number | null;
+  /** Activity calories (kcal) as supplied by the source device/platform
+   *  (here: Garmin via GARMIN_CONNECT) — not an Intervals.icu energy model.
+   *  Much broader coverage than icu_joules (~99.4% non-null observed; present on
+   *  many activities where icu_joules is null). Same null-is-not-zero rule applies. */
+  calories?: number | null;
+
+  // --- HR recovery ---
+  /** Intervals.icu heart-rate recovery object; scalar value at icu_hrr.hrr (bpm).
+   *  Definition: the LARGEST eligible 60-second HR descent anywhere in the
+   *  recording whose start exceeds a trigger HR (extreme-value selection) —
+   *  a DIFFERENT QUANTITY from Apple Health heartRateRecoveryOneMinute
+   *  (peak HR minus HR exactly 1 min after exercise end), despite both using
+   *  60-second windows and similar names. Do not mix the two in one series.
+   *  CENSORED: descents under 10 bpm are suppressed — the WHOLE OBJECT becomes
+   *  null (no start_bpm/end_bpm fallback exists). Consequently null conflates
+   *  (i) censored poor recovery, (ii) no eligible descent window (e.g. walks,
+   *  weight training), (iii) not analyzed — indistinguishable downstream.
+   *  Trend caution: dropping nulls can bias the observed series upward, since
+   *  censored poor-recovery values are among the omitted cases — the magnitude
+   *  and direction of that bias cannot be determined from a null alone;
+   *  extreme-value selection also makes interval vs steady runs incomparable
+   *  at equal physiological state. */
+  icu_hrr?: ({ hrr?: number | null } & Record<string, unknown>) | null;
+
   // --- Environment ---
   /** Average temperature from device sensor (°C) — has body-heat bias, DO NOT use for analysis */
   average_temp?: number;
@@ -98,19 +130,19 @@ export type Wellness = {
   sleepSecs?: number;
   /** Garmin sleep score (0–100). Higher = better. Source: Garmin. */
   sleepScore?: number;
-  /** Subjective sleep quality. Source: HRV4Training.
-   *  INVERTED SCALE: 1=Great, 2=Good, 3=Average, 4=Poor */
+  /** Subjective sleep quality (1–4). Example source: HRV4Training, whose
+   *  scale is 1=Great, 2=Good, 3=Average, 4=Poor. */
   sleepQuality?: number;
 
-  // --- Subjective wellness (all INVERTED: 1=best, 4=worst) ---
-  /** Muscle soreness. Source: HRV4Training.
-   *  INVERTED SCALE: 1=Low, 2=Avg, 3=High, 4=Extreme */
+  // --- Subjective wellness (1–4). Scale direction depends on the logging app;
+  // the labels below are HRV4Training's (1 = best, 4 = worst). Check the
+  // athlete's own notes before interpreting. ---
+  /** Muscle soreness. HRV4Training scale: 1=Low, 2=Avg, 3=High, 4=Extreme */
   soreness?: number;
-  /** Fatigue level. Source: HRV4Training.
-   *  INVERTED SCALE: 1=Low, 2=Avg, 3=High, 4=Extreme */
+  /** Fatigue level. HRV4Training scale: 1=Low, 2=Avg, 3=High, 4=Extreme */
   fatigue?: number;
-  /** Mental energy / motivation. Source: HRV4Training.
-   *  INVERTED SCALE: 1=Extreme(best), 2=High, 3=Avg, 4=Low(worst) */
+  /** Mental energy / motivation. HRV4Training scale:
+   *  1=Extreme(best), 2=High, 3=Avg, 4=Low(worst) */
   motivation?: number;
 
   // --- Reference metrics (do NOT use for threshold decisions) ---
@@ -149,6 +181,25 @@ export type ActivityStreamRaw = {
   type: string;
   data: (number | null)[];
 };
+
+// ---------------------------------------------------------------------------
+// Activity map (GET /activity/{id}/map)
+// ---------------------------------------------------------------------------
+
+/**
+ * The activity's GPS track. This is the ONLY source of start/finish
+ * coordinates — the activity object itself carries no lat/lng fields
+ * (probed against the live API 2026-07-13), and `?fields=` is a whitelist
+ * selector that cannot conjure a field the activity does not have.
+ *
+ * Indoor / VirtualRun activities return `bounds: null, latlngs: []`.
+ */
+export type ActivityMap = {
+  bounds: [[number, number], [number, number]] | null;
+  latlngs: [number, number][] | null;
+  route: unknown;
+  weather: unknown;
+} & Record<string, unknown>;
 
 // ---------------------------------------------------------------------------
 // Event / planned workout (GET /athlete/{id}/events)

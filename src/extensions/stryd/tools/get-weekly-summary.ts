@@ -50,6 +50,7 @@ export const getWeeklySummaryTool: ToolDef = {
   name: "get_weekly_summary",
   title: "Get Weekly Summary",
   description:
+    "Weekly training totals and PMC snapshot (review scope — multi-day athlete state). " +
     "Get a weekly training summary for a given week (Mon–Sun). " +
     "Returns:\n" +
     "- totals: RSS, LBSS, total time (min), total distance (km)\n" +

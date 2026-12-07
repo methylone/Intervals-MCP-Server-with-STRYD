@@ -67,13 +67,16 @@ async function mapWithConcurrency<T, R>(
 }
 
 const ILR_TYPES_NOTE =
+  "Per-shoe Critical Impact estimation (review scope — multi-day athlete state). " +
   "Estimate Stryd Critical Impact (CI) from Intervals.icu streams (watts, ILR, " +
   "altitude, distance) and Critical Power — no Stryd API needed. Calibrates LBSS v2. " +
   "Deterministic weighted regression over flat seconds in a lookback window. " +
   "First call on a cold cache fetches ~100–150 activity streams (slower); later calls " +
   "are fast. Taper/low-intensity periods skew the estimate low and may return ci_estimate=null " +
-  "when power coverage thins. Pilot RMSE ±1.9 bw/s; residual bias −1.3 returned raw (not corrected). " +
-  "Use the result to seed update_lbss_ci_table (future). CP is required — ask the athlete " +
+  "when power coverage thins, or when history is under 60 days. Coverage warnings also flag thin " +
+  "flat-second weight or few activities even when those gates pass — treat such estimates as indicative. " +
+  "Pilot RMSE ±1.9 bw/s; residual bias −1.3 returned raw (not corrected). " +
+  "Use the result to seed update_lbss_ci_table. CP is required — ask the athlete " +
   "or read it from Intervals power settings.";
 
 export const estimateCriticalImpactTool: ToolDef = {

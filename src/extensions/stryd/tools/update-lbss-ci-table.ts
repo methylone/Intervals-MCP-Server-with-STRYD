@@ -60,7 +60,9 @@ export const updateLbssCiTableTool: ToolDef = {
     "field script has not adopted that contract, nothing is written. " +
     "Value policy: CI drifts over a shoe's life (a real shoe drifted -10 across its lifetime), so prefer a " +
     "recent-window estimate refreshed monthly over a lifetime pool. Build values with " +
-    "estimate_critical_impact(gear_id=…) first, then pass them here as ci_table.entries (gear_id → CI).",
+    "estimate_critical_impact(gear_id=…) first, then pass them here as ci_table.entries (gear_id → CI). " +
+    "Applying the new table to past activities is a manual re-analysis in the Intervals.icu UI " +
+    "(the result carries a reanalysis_note).",
   schema: {
     ci_table: z
       .object({

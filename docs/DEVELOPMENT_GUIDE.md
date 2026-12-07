@@ -10,7 +10,7 @@ MCPサーバー開発もClaude Code利用も初めてのケースを想定。
 ### 1. 開発環境
 
 ```bash
-# Node.js 18+ 確認
+# Node.js 20.12+ 確認（package.json engines）
 node --version
 
 # プロジェクトディレクトリ作成
@@ -43,9 +43,6 @@ CLAUDE.md がないと、Claude Code は毎回「このプロジェクトは何�
 Claude Code に大きなタスクを一度に投げると品質が落ちる。
 以下の粒度で1ステップずつ進める。
 
-公開ドキュメント内の例示 email は RFC 2606 予約ドメイン（`example.com` / `.test` など）を使う。
-公開ドキュメント内の例示 home path は username `you`（例: `/Users/you/` / `/home/you/`）を使う。
-
 ### Phase 1 の具体的な進行手順
 
 #### Step 1: プロジェクト初期化
@@ -65,7 +62,7 @@ package.json, tsconfig.json を CLAUDE.md の仕様に従って作成して。
 ```
 config.ts を作成して。
 .env から INTERVALS_ATHLETE_ID と INTERVALS_API_KEY を読み込み、
-Zod でバリデーションする。dotenv を使用。
+Zod でバリデーションする。dotenv は使わず Node.js 組み込みの `--env-file` で読み込む。
 ```
 
 → `.env.example` も作らせる。
@@ -168,7 +165,7 @@ console.error('Total:', activities.length);
 "
 ```
 
-console.error を使うのは、MCPサーバーは stdout を MCP プロトコルに使うため。
+console.error を使う理由は AGENTS.md「Project conventions」（No console.log）を参照。
 
 ### MCP Inspector でのテスト（推奨）
 
@@ -190,7 +187,7 @@ Intervals.icu API のフィールド名は直感的でない命名が多い。
 存在しないフィールドを参照してもエラーにならず `undefined` → `null` として
 静かに失敗するため、気づきにくい。
 
-**必ず `get_activity_detail` で実データを確認してからコードを書くこと。**
+規約の正本は AGENTS.md「Project conventions」。以下は実例と手順。
 
 | 推測しがちな名前 | 実際の名前 |
 |---|---|
@@ -222,7 +219,7 @@ Intervals.icu API のフィールド名は直感的でない命名が多い。
 
 ### stdout に何か出力してしまった
 
-MCP プロトコルが壊れる。console.log() を grep して全て console.error() に置換。
+MCP プロトコルが壊れる。console.log() を grep して全て console.error() に置換。（規約の正本は AGENTS.md）
 
 ## ファイル構成の最終形（参考）
 

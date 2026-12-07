@@ -26,6 +26,7 @@ function createServer(): McpServer {
       instructions: buildServerInstructions(
         config_.timezone,
         config_.lbssField,
+        config_.readOnly,
       ),
     }
   );
@@ -139,9 +140,9 @@ if (isMain) {
       });
     });
 
-    app.listen(config_.port, "0.0.0.0", () => {
+    app.listen(config_.port, config_.host, () => {
       console.error(
-        `[intervals-stryd] HTTP server listening on 0.0.0.0:${config_.port} build_sha=${buildSha}`
+        `[intervals-stryd] HTTP server listening on ${config_.host}:${config_.port} build_sha=${buildSha}`
       );
     });
   } else {

@@ -8,6 +8,7 @@ export const updateEventTool: ToolDef = {
   title: "Update Event",
   writesAccount: true,
   description:
+    "Training plan management — write operation. " +
     "Update an existing calendar event on Intervals.icu. " +
     "Use get_events first to find the event ID. " +
     "Only include fields you want to change.",
@@ -22,7 +23,7 @@ export const updateEventTool: ToolDef = {
     category: z.enum(["WORKOUT", "NOTE", "RACE_A", "RACE_B", "RACE_C"]).optional(),
     type: z.string().optional().describe("Sport type (e.g., 'Run', 'Ride')"),
     description: z.string().optional().describe("New description"),
-    load_target: z.number().optional(),
+    load_target: z.number().optional().describe("Planned RSS load target"),
     moving_time: z.number().optional().describe("Duration in seconds"),
   },
   handler: async ({ event_id, ...updates }: {

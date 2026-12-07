@@ -7,6 +7,7 @@ export const getAthleteSummaryTool: ToolDef = {
   name: "get_athlete_summary",
   title: "Get Athlete Summary",
   description:
+    "Period fitness summary (review scope — multi-day athlete state). " +
     "Fetch an aggregated athlete summary for a date range from Intervals.icu. " +
     "Returns period totals and averages such as CTL/ATL/TSB, training load, " +
     "and fitness trends. Useful for a quick overview without fetching individual activities.",

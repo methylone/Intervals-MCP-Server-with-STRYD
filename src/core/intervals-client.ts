@@ -2,7 +2,7 @@
 import { config_ } from "../config.js";
 import { cacheGet, cacheSet } from "./cache.js";
 import { canonicalStreamTypes } from "./stream-types.js";
-import type { ActivityStreamRaw, CalendarEvent, CreateEventInput, UpdateEventInput } from "./types.js";
+import type { ActivityMap, ActivityStreamRaw, CalendarEvent, CreateEventInput, UpdateEventInput } from "./types.js";
 
 const BASE_URL = "https://intervals.icu/api/v1";
 const DEFAULT_REQUEST_TIMEOUT_MS = 60_000;
@@ -151,6 +151,29 @@ async function get<T>(path: string, params?: Record<string, string>, options?: R
   return request<T>(path, { params, ...options });
 }
 
+/**
+ * GET that retries a single 429 (after Retry-After, or 15s) before giving up.
+ * Used by the per-activity GETs that a tool may fan out over many activities
+ * (streams, map), where hitting the rate limit is a normal occurrence rather
+ * than an error.
+ */
+async function getWithRateLimitRetry<T>(
+  path: string,
+  params?: Record<string, string>,
+  options?: RequestOptions,
+): Promise<T> {
+  try {
+    return await get<T>(path, params, options);
+  } catch (err) {
+    if (err instanceof IntervalsApiError && err.status === 429) {
+      const waitSec = err.retryAfterSeconds ?? RATE_LIMIT_RETRY_SEC;
+      await delay(waitSec * 1000, options?.signal);
+      return await get<T>(path, params, options);
+    }
+    throw err;
+  }
+}
+
 export const intervalsClient = {
   getActivities(oldest: string, newest: string, options?: RequestOptions): Promise<unknown[]> {
     return get<unknown[]>(`/athlete/${config_.athleteId}/activities`, {
@@ -159,8 +182,23 @@ export const intervalsClient = {
     }, options);
   },
 
-  getActivityDetail(activityId: string, options?: RequestOptions): Promise<unknown> {
-    return get<unknown>(`/activity/${activityId}`, undefined, options);
+  /**
+   * GET /activity/{id} — full activity detail.
+   * Live API probe confirmed plain GET /activity/{id} omits `icu_intervals` and
+   * `icu_groups`; passing `intervals: true` (`?intervals=true`) includes both in
+   * the same response with zero extra round-trips.
+   */
+  getActivityDetail(
+    activityId: string,
+    options?: RequestOptions & { intervals?: boolean },
+  ): Promise<unknown> {
+    const { intervals, ...reqOpts } = options ?? {};
+    const params = intervals ? { intervals: "true" } : undefined;
+    return get<unknown>(
+      `/activity/${activityId}`,
+      params,
+      options ? reqOpts : undefined,
+    );
   },
 
   getWellness(oldest: string, newest: string, options?: RequestOptions): Promise<unknown[]> {
@@ -310,22 +348,31 @@ export const intervalsClient = {
     const params: Record<string, string> = { types: fetchTypes.join(",") };
     const path = `/activity/${activityId}/streams.json`;
 
-    let streams: ActivityStreamRaw[];
-    try {
-      streams = await get<ActivityStreamRaw[]>(path, params, options);
-    } catch (err) {
-      if (err instanceof IntervalsApiError && err.status === 429) {
-        const waitSec = err.retryAfterSeconds ?? RATE_LIMIT_RETRY_SEC;
-        await delay(waitSec * 1000, options?.signal);
-        streams = await get<ActivityStreamRaw[]>(path, params, options);
-      } else {
-        throw err;
-      }
-    }
+    const streams = await getWithRateLimitRetry<ActivityStreamRaw[]>(path, params, options);
 
     // Write to cache (best-effort, don't block on it)
     cacheSet(activityId, fetchTypes, streams).catch(() => {});
 
     return streams;
+  },
+
+  /**
+   * GET /activity/{id}/map — the activity's GPS track.
+   *
+   * The only source of start/finish coordinates (the activity object has none).
+   * The full track is ~200-250KB per activity, so callers must fan this out
+   * deliberately: it is opt-in on get_activity_detail and bounded by a candidate
+   * cap in search_similar_activities. `boundsOnly` returns the bounding box only
+   * (~98 bytes) and therefore cannot yield start/end — it exists as a future
+   * negative-prefilter hook, not as a cheap endpoint source. Not cached: unlike
+   * streams, a track is fetched at most once per activity per call.
+   */
+  getActivityMap(
+    activityId: string,
+    opts?: { boundsOnly?: boolean },
+    options?: RequestOptions,
+  ): Promise<ActivityMap> {
+    const params = opts?.boundsOnly ? { boundsOnly: "true" } : undefined;
+    return getWithRateLimitRetry<ActivityMap>(`/activity/${activityId}/map`, params, options);
   },
 };

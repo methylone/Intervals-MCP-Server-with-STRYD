@@ -63,6 +63,7 @@ export const getActivitiesTool: ToolDef = {
   name: "get_activities",
   title: "Get Activities",
   description:
+    "Activity listing and ID lookup — cross-scope: feeds both review scope (multi-day athlete state) and workout scope (single-activity analysis). " +
     "Fetch a list of Intervals.icu activities for a date range. " +
     "Default 'summary' mode returns only 9 key fields (id, name, type, date, time, distance, RSS, LBSS, elevation) — " +
     "use this for screening and obtaining activity IDs. The LBSS field is the configured " +
@@ -86,7 +87,10 @@ export const getActivitiesTool: ToolDef = {
         '"summary" (default): id, name, type, start_date_local, moving_time, distance, ' +
         'icu_training_load, the configured LBSS field (env LBSS_FIELD, default StrydLBSSv2), ' +
         'total_elevation_gain — compact for screening. ' +
-        '"full": all fields except internal large objects (laps, streams, etc).'
+        '"full": all fields except internal large objects (laps, streams, etc). ' +
+        'The energy and HR-recovery fields (icu_joules, calories, icu_hrr) are in "full" only — ' +
+        'see "Field semantics: energy & HR recovery" in the server instructions before using them ' +
+        '(energy-field null is not zero; icu_hrr null is censored/ambiguous).'
       ),
     type: z
       .string()
